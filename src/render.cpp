@@ -1,0 +1,62 @@
+// Board drawing adapted from Coil Clash.
+#include "app.h"
+#include <algorithm>
+
+// Draw the frame around the centered board.
+static void panel(int x, int y, int w, int h, Color fill, Color border)
+{
+    DrawRectangle(x + 5, y, w - 10, h, border);
+    DrawRectangle(x, y + 5, w, h - 10, border);
+    DrawRectangle(x + 6, y + 2, w - 12, h - 4, fill);
+    DrawRectangle(x + 2, y + 6, w - 4, h - 12, fill);
+}
+
+// Draw from the tail to the head. Eyes face the current direction.
+static void drawSnake(const CCPlayerView &player, int left, int top, int size)
+{
+    Color color = GetColor(0x4dfad4ff);
+    for (int i = player.len - 1; i >= 0; --i)
+    {
+        int x = left + player.body[i].x * size;
+        int y = top + player.body[i].y * size;
+        if (i > 0)
+        {
+            Color body = ColorLerp(color, GetColor(0x124571ff), 0.58f * i / player.len);
+            DrawRectangle(x + 1, y + 1, size - 2, size - 2, body);
+            DrawRectangle(x + 2, y + 2, size - 4, size / 7, Fade(WHITE, .25f));
+            continue;
+        }
+        int cx = x + size / 2;
+        int cy = y + size / 2;
+        DrawCircle(cx, cy, size * .49f, color);
+        const int dx[] = {0, 1, 0, -1};
+        const int dy[] = {-1, 0, 1, 0};
+        for (int side : {-1, 1})
+        {
+            int ex = cx + (dx[player.dir] - side * dy[player.dir]) * size / 6;
+            int ey = cy + (dy[player.dir] + side * dx[player.dir]) * size / 6;
+            DrawCircle(ex, ey, size * .085f, GetColor(0x0b1430ff));
+        }
+    }
+}
+
+// Choose one cell size for both axes to keep the tiles square.
+void draw_view(const CCView &view)
+{
+    int size = std::min(996 / view.cfg.w, 520 / view.cfg.h);
+    int width = size * view.cfg.w;
+    int height = size * view.cfg.h;
+    int left = (ScreenWidth - width) / 2;
+    int top = 370 - height / 2;
+    panel(left - 8, top - 8, width + 16, height + 16, GetColor(0x10132bff), GetColor(0x6667a1ff));
+    for (int row = 0; row < view.cfg.h; ++row)
+    {
+        for (int col = 0; col < view.cfg.w; ++col)
+        {
+            int x = left + col * size, y = top + row * size;
+            Color tile = GetColor((row + col) % 2 ? 0x1b2142ff : 0x1e2549ff);
+            DrawRectangle(x, y, size - 1, size - 1, tile);
+        }
+    }
+    drawSnake(view.player, left, top, size);
+}
