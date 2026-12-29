@@ -40,6 +40,29 @@ static void drawSnake(const CCPlayerView &player, int left, int top, int size)
     }
 }
 
+static void drawStatus(const CCView &view)
+{
+    const char *status = "WASD / Arrows to turn   |   ESC to quit";
+    Color color = RAYWHITE;
+    if (view.phase == CC_COUNTDOWN)
+    {
+        int seconds = (view.countdown + CC_HZ - 1) / CC_HZ;
+        status = TextFormat("Starting in %d", seconds);
+        color = GOLD;
+    }
+    else if (view.phase == CC_END)
+    {
+        const char *reason = "Hit the board edge";
+        if (view.collision == CC_WALL)
+            reason = "Hit an obstacle";
+        else if (view.collision == CC_BODY)
+            reason = "Hit your own body";
+        status = TextFormat("%s   |   ENTER to retry", reason);
+        color = ORANGE;
+    }
+    DrawText(status, (ScreenWidth - MeasureText(status, 22)) / 2, 664, 22, color);
+}
+
 // Choose one cell size for both axes to keep the tiles square.
 void draw_view(const CCView &view)
 {
@@ -56,7 +79,10 @@ void draw_view(const CCView &view)
             int x = left + col * size, y = top + row * size;
             Color tile = GetColor((row + col) % 2 ? 0x1b2142ff : 0x1e2549ff);
             DrawRectangle(x, y, size - 1, size - 1, tile);
+            if (view.wall[row * view.cfg.w + col])
+                DrawRectangle(x + 1, y + 1, size - 3, size - 3, GetColor(0x606889ff));
         }
     }
     drawSnake(view.player, left, top, size);
+    drawStatus(view);
 }

@@ -17,7 +17,24 @@ enum
 };
 enum
 {
-    StartLength = 3
+    StartLength = 5,
+    CC_HZ = 60,
+    NormalSpeed = 6,
+    StartSeconds = 3
+};
+
+enum RoundPhase
+{
+    CC_COUNTDOWN,
+    CC_PLAY,
+    CC_END
+};
+enum Collision
+{
+    CC_NO_HIT,
+    CC_BOUNDARY,
+    CC_WALL,
+    CC_BODY
 };
 
 struct CCPos
@@ -42,4 +59,21 @@ struct CCView
 {
     CCConfig cfg;
     CCPlayerView player;
+    uint8_t wall[CC_N];
+    RoundPhase phase;
+    Collision collision;
+    int countdown;
 };
+
+// 畫面只讀 view，核心另外保存方向佇列與移動累加值。
+struct CCGame
+{
+    CCView view;
+    uint8_t turns[2];
+    int turnCount;
+    int movement;
+};
+
+void cc_reset(CCGame &game);
+bool cc_submit(CCGame &game, int direction);
+void cc_step(CCGame &game);
