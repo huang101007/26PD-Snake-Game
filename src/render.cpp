@@ -40,14 +40,36 @@ static void drawSnake(const CCPlayerView &player, int left, int top, int size)
     }
 }
 
+// 用 Raylib 基本圖形畫普通食物，無需額外圖片。
+static void drawFood(const CCView &view, int left, int top, int size)
+{
+    for (int i = 0; i < view.foodCount; ++i)
+    {
+        CCPos food = view.food[i];
+        int x = left + food.x * size;
+        int y = top + food.y * size;
+        DrawCircle(x + size / 2, y + size / 2, size * .33f, GetColor(0xff547cff));
+        DrawCircle(x + size * 2 / 5, y + size * 2 / 5, size * .10f, GetColor(0xffdaceff));
+        DrawRectangle(x + size / 2, y + 1, size / 4, size / 6, GetColor(0x7dffaeff));
+    }
+}
+
 static void drawStatus(const CCView &view)
 {
+    const char *score = TextFormat("Score %d / %d", view.score, view.cfg.target);
+    DrawText(score, (ScreenWidth - MeasureText(score, 28)) / 2, 40, 28, RAYWHITE);
+
     const char *status = "WASD / Arrows to turn   |   ESC to quit";
     Color color = RAYWHITE;
     if (view.phase == CC_COUNTDOWN)
     {
         int seconds = (view.countdown + CC_HZ - 1) / CC_HZ;
         status = TextFormat("Starting in %d", seconds);
+        color = GOLD;
+    }
+    else if (view.phase == CC_END && view.score >= view.cfg.target)
+    {
+        status = "You win!   |   ENTER to play again";
         color = GOLD;
     }
     else if (view.phase == CC_END)
@@ -83,6 +105,7 @@ void draw_view(const CCView &view)
                 DrawRectangle(x + 1, y + 1, size - 3, size - 3, GetColor(0x606889ff));
         }
     }
+    drawFood(view, left, top, size);
     drawSnake(view.player, left, top, size);
     drawStatus(view);
 }

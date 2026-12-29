@@ -1,4 +1,11 @@
 #include "app.h"
+#include <chrono>
+
+// 用啟動新回合的時間當 seed，測試也可以直接傳入固定值。
+static unsigned int roundSeed()
+{
+    return static_cast<unsigned int>(std::chrono::steady_clock::now().time_since_epoch().count());
+}
 
 // Map both control schemes to the same four directions.
 static void handleTurn(CCGame &game, int key)
@@ -31,13 +38,13 @@ int main()
         return 1;
     SetTargetFPS(CC_HZ);
     CCGame game{};
-    cc_reset(game);
+    cc_reset(game, roundSeed());
     double elapsed = 0;
     while (!WindowShouldClose())
     {
         if (game.view.phase == CC_END && IsKeyPressed(KEY_ENTER))
         {
-            cc_reset(game);
+            cc_reset(game, roundSeed());
             elapsed = 0;
         }
         else if (game.view.phase != CC_END)

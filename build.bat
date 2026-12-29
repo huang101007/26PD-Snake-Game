@@ -14,5 +14,5 @@ set "output=build"
 if not "%~1"=="" set "output=%~1"
 if not exist "%output%" mkdir "%output%"
 if not exist "%output%" exit /b 1
-g++ -std=c++17 -Wall -Wextra -Wpedantic -O2 -isystem "%RAYLIB_SRC%" src\main.cpp src\render.cpp src\game.cpp "%RAYLIB_SRC%\libraylib.a" -lopengl32 -lgdi32 -lwinmm -static -mwindows -o "%output%\CoilClash.exe"
+g++ -std=c++17 -Wall -Wextra -Wpedantic -O2 -isystem "%RAYLIB_SRC%" src\main.cpp src\render.cpp src\game.cpp src\map.cpp "%RAYLIB_SRC%\libraylib.a" -lopengl32 -lgdi32 -lwinmm -static -mwindows -o "%output%\CoilClash.exe"
 exit /b %errorlevel%

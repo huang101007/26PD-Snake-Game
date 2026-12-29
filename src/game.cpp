@@ -1,24 +1,33 @@
 // Movement logic adapted from Coil Clash.
-#include "cc.h"
+#include "internal.h"
+#include <algorithm>
+#include <cstdlib>
 
-// 清除上一局的蛇身、碰撞結果、倒數與方向佇列，重建固定地圖。
-void cc_reset(CCGame &game)
+// 清除整局狀態，再使用 seed 產生障礙和第一批食物。
+void cc_reset(CCGame &game, unsigned int seed)
 {
     game = {};
     CCView &view = game.view;
-    view.cfg = {12, 9};
+    view.cfg = {28, 18, 10};
     view.phase = CC_COUNTDOWN;
     view.countdown = StartSeconds * CC_HZ;
     view.player.len = StartLength;
     view.player.dir = CC_RIGHT;
 
-    // 本階段用五格蛇，讓玩家在只有移動功能時也能轉彎撞到自己的身體。
     int row = view.cfg.h / 3;
     for (int i = 0; i < view.player.len; ++i)
     {
         view.player.body[i] = {uint8_t(StartLength - 1 - i), uint8_t(row)};
     }
-    view.wall[row * view.cfg.w + 8] = 1;
+    std::srand(seed);
+    int floorCount = buildMap(view);
+    int limit = (floorCount + CellsPerFood - 1) / CellsPerFood;
+    game.foodLimit = std::clamp(limit, 3, int(CC_FOODS));
+    for (int i = 0; i < game.foodLimit; ++i)
+    {
+        if (!placeFood(game))
+            break;
+    }
 }
 
 // Compare with the last queued direction so two quick turns stay in order.
@@ -47,13 +56,34 @@ static Collision checkCollision(const CCView &view, int x, int y)
         return CC_WALL;
 
     // Check the old body before moving it. The current tail still counts.
-    for (int i = 0; i < view.player.len; ++i)
-    {
-        CCPos segment = view.player.body[i];
-        if (segment.x == x && segment.y == y)
-            return CC_BODY;
-    }
+    if (touchesSnake(view, {uint8_t(x), uint8_t(y)}))
+        return CC_BODY;
     return CC_NO_HIT;
+}
+
+// Remove the food, award one point, and schedule a refill while play continues.
+static void collectFood(CCGame &game, int index)
+{
+    CCView &view = game.view;
+    view.food[index] = view.food[--view.foodCount];
+    ++view.score;
+    if (view.score >= view.cfg.target)
+        view.phase = CC_END;
+    else
+        game.refillAt[game.waiting++] = game.tick + RefillSeconds * CC_HZ;
+}
+
+// 最早到期的補位排在索引 0。沒有空格時保留這筆，下一個 tick 再試。
+static void refillFood(CCGame &game)
+{
+    while (game.waiting > 0 && game.refillAt[0] <= game.tick)
+    {
+        if (!placeFood(game))
+            return;
+        --game.waiting;
+        for (int i = 0; i < game.waiting; ++i)
+            game.refillAt[i] = game.refillAt[i + 1];
+    }
 }
 
 // 每次走一格才消耗一筆 turn。碰撞時保留蛇身在最後的安全位置。
@@ -81,10 +111,17 @@ static void advance(CCGame &game)
         return;
     }
 
+    CCPos next{uint8_t(x), uint8_t(y)};
+    int index = foodIndex(view, next);
+    // 吃到食物先加長，搬動時舊尾巴就會保留在新蛇身的最後一格。
+    if (index >= 0)
+        ++player.len;
     // Shift from tail to head so each segment can still read the old position.
     for (int i = player.len - 1; i > 0; --i)
         player.body[i] = player.body[i - 1];
-    player.body[0] = {uint8_t(x), uint8_t(y)};
+    player.body[0] = next;
+    if (index >= 0)
+        collectFood(game, index);
 }
 
 // 固定每秒 60 個 tick。每 tick 累加 6，到 60 就走一格。
@@ -92,6 +129,7 @@ void cc_step(CCGame &game)
 {
     if (game.view.phase == CC_END)
         return;
+    ++game.tick;
     if (game.view.phase == CC_COUNTDOWN)
     {
         if (--game.view.countdown == 0)
@@ -105,4 +143,6 @@ void cc_step(CCGame &game)
         game.movement -= CC_HZ;
         advance(game);
     }
+    if (game.view.phase == CC_PLAY)
+        refillFood(game);
 }
