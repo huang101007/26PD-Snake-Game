@@ -27,6 +27,14 @@ enum
     RefillSeconds = 1
 };
 
+enum
+{
+    MinWidth = 5,
+    MinHeight = 5,
+    MinTarget = 3,
+    MaxTarget = 30
+};
+
 enum RoundPhase
 {
     CC_COUNTDOWN,
@@ -86,6 +94,6 @@ struct CCGame
     int foodLimit;
 };
 
-void cc_reset(CCGame &game, unsigned int seed);
+bool cc_reset(CCGame &game, CCConfig cfg, unsigned int seed);
 bool cc_submit(CCGame &game, int direction);
 void cc_step(CCGame &game);

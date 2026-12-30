@@ -1,70 +1,38 @@
 #include "app.h"
-#include <chrono>
 
-// 用啟動新回合的時間當 seed，測試也可以直接傳入固定值。
-static unsigned int roundSeed()
-{
-    return static_cast<unsigned int>(std::chrono::steady_clock::now().time_since_epoch().count());
-}
-
-// Map both control schemes to the same four directions.
-static void handleTurn(CCGame &game, int key)
-{
-    switch (key)
-    {
-    case KEY_W:
-    case KEY_UP:
-        cc_submit(game, CC_UP);
-        break;
-    case KEY_D:
-    case KEY_RIGHT:
-        cc_submit(game, CC_RIGHT);
-        break;
-    case KEY_S:
-    case KEY_DOWN:
-        cc_submit(game, CC_DOWN);
-        break;
-    case KEY_A:
-    case KEY_LEFT:
-        cc_submit(game, CC_LEFT);
-        break;
-    }
-}
-
+// The window owns one App. Only updateGame advances simulation time.
 int main()
 {
+    // 來自Raylib的功能
     InitWindow(ScreenWidth, ScreenHeight, "Coil Clash");
     if (!IsWindowReady())
         return 1;
+    SetExitKey(KEY_NULL);
     SetTargetFPS(CC_HZ);
-    CCGame game{};
-    cc_reset(game, roundSeed());
-    double elapsed = 0;
-    while (!WindowShouldClose())
+    App app;
+    loadArt(app);
+
+    // 核心控制循環
+    while (!WindowShouldClose() && !app.quit)
     {
-        if (game.view.phase == CC_END && IsKeyPressed(KEY_ENTER))
+        bool wasPlaying = app.page == Page::Playing;
+        int key = GetKeyPressed();
+        while (key != 0)
         {
-            cc_reset(game, roundSeed());
-            elapsed = 0;
+            handleKey(app, key);
+            key = GetKeyPressed();
         }
-        else if (game.view.phase != CC_END)
-        {
-            // Render frames can take different amounts of time. Keep partial ticks.
-            elapsed += GetFrameTime() * CC_HZ;
-        }
-        for (int key = GetKeyPressed(); key != 0; key = GetKeyPressed())
-            handleTurn(game, key);
-        while (elapsed >= 1 && game.view.phase != CC_END)
-        {
-            cc_step(game);
-            elapsed -= 1;
-        }
+        Vector2 delta = GetMouseDelta();
+        handleMouse(app, GetMousePosition(), delta.x != 0 || delta.y != 0,
+                    IsMouseButtonPressed(MOUSE_BUTTON_LEFT), IsMouseButtonDown(MOUSE_BUTTON_LEFT));
+        if (wasPlaying)
+            updateGame(app, GetFrameTime());
 
         BeginDrawing();
-        ClearBackground(GetColor(0x0b1030ff));
-        draw_view(game.view);
+        drawApp(app);
         EndDrawing();
     }
+    unloadArt(app);
     CloseWindow();
     return 0;
 }

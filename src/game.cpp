@@ -4,11 +4,15 @@
 #include <cstdlib>
 
 // 清除整局狀態，再使用 seed 產生障礙和第一批食物。
-void cc_reset(CCGame &game, unsigned int seed)
+bool cc_reset(CCGame &game, CCConfig cfg, unsigned int seed)
 {
     game = {};
+    if (cfg.w < MinWidth || cfg.w > CC_W || cfg.h < MinHeight || cfg.h > CC_H ||
+        cfg.target < MinTarget || cfg.target > MaxTarget)
+        return false;
+
     CCView &view = game.view;
-    view.cfg = {28, 18, 10};
+    view.cfg = cfg;
     view.phase = CC_COUNTDOWN;
     view.countdown = StartSeconds * CC_HZ;
     view.player.len = StartLength;
@@ -21,6 +25,12 @@ void cc_reset(CCGame &game, unsigned int seed)
     }
     std::srand(seed);
     int floorCount = buildMap(view);
+    // 每吃一顆食物就多一格，目標不能超過可供成長的地板。
+    if (cfg.target > floorCount - StartLength)
+    {
+        game = {};
+        return false;
+    }
     int limit = (floorCount + CellsPerFood - 1) / CellsPerFood;
     game.foodLimit = std::clamp(limit, 3, int(CC_FOODS));
     for (int i = 0; i < game.foodLimit; ++i)
@@ -28,6 +38,7 @@ void cc_reset(CCGame &game, unsigned int seed)
         if (!placeFood(game))
             break;
     }
+    return true;
 }
 
 // Compare with the last queued direction so two quick turns stay in order.
