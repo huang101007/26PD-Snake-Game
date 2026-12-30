@@ -24,7 +24,14 @@ enum
     StartSeconds = 3,
     WallPercent = 6,
     CellsPerFood = 80,
-    RefillSeconds = 1
+    RefillSeconds = 1,
+    CachePercent = 25,
+    MaxCaches = 2,
+    BoostSpeed = 8,
+    BoostTicks = 5 * CC_HZ,
+    ShrinkAmount = 3,
+    ItemNoticeTicks = 90,
+    ProtectionTicks = CC_HZ
 };
 
 enum
@@ -54,6 +61,15 @@ struct CCPos
     uint8_t x, y;
 };
 
+enum FoodKind { CC_NORMAL, CC_CACHE };
+enum ItemKind { CC_NO_ITEM, CC_SPEED, CC_SHRINK, CC_SHIELD };
+
+struct CCFood
+{
+    CCPos pos;
+    FoodKind kind;
+};
+
 struct CCConfig
 {
     uint8_t w, h;
@@ -77,8 +93,13 @@ struct CCView
     Collision collision;
     int countdown;
     int score;
-    CCPos food[CC_FOODS];
+    CCFood food[CC_FOODS];
     int foodCount;
+    int boostTicks;
+    ItemKind lastItem;
+    int itemTicks;
+    bool shield;
+    int protectTicks;
 };
 
 // 畫面只讀 view，核心另外保存方向佇列與移動累加值。
@@ -92,6 +113,7 @@ struct CCGame
     uint32_t refillAt[CC_FOODS];
     int waiting;
     int foodLimit;
+    bool reroute;
 };
 
 bool cc_reset(CCGame &game, CCConfig cfg, unsigned int seed);

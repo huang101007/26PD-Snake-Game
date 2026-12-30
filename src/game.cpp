@@ -35,7 +35,7 @@ bool cc_reset(CCGame &game, CCConfig cfg, unsigned int seed)
     game.foodLimit = std::clamp(limit, 3, int(CC_FOODS));
     for (int i = 0; i < game.foodLimit; ++i)
     {
-        if (!placeFood(game))
+        if (!placeFood(game, i == 0 ? CC_CACHE : CC_NORMAL))
             break;
     }
     return true;
@@ -76,8 +76,15 @@ static Collision checkCollision(const CCView &view, int x, int y)
 static void collectFood(CCGame &game, int index)
 {
     CCView &view = game.view;
+    FoodKind kind = view.food[index].kind;
     view.food[index] = view.food[--view.foodCount];
     ++view.score;
+    // A cache counts as one food even if the effect shortens the snake.
+    if (kind == CC_CACHE)
+    {
+        const ItemKind items[] = {CC_SPEED, CC_SHRINK, CC_SHIELD};
+        applyItem(view, items[std::rand() % 3]);
+    }
     if (view.score >= view.cfg.target)
         view.phase = CC_END;
     else
@@ -89,7 +96,16 @@ static void refillFood(CCGame &game)
 {
     while (game.waiting > 0 && game.refillAt[0] <= game.tick)
     {
-        if (!placeFood(game))
+        int caches = 0;
+        for (int i = 0; i < game.view.foodCount; ++i)
+        {
+            if (game.view.food[i].kind == CC_CACHE)
+                ++caches;
+        }
+        FoodKind kind = CC_NORMAL;
+        if (caches < MaxCaches && std::rand() % 100 < CachePercent)
+            kind = CC_CACHE;
+        if (!placeFood(game, kind))
             return;
         --game.waiting;
         for (int i = 0; i < game.waiting; ++i)
@@ -109,6 +125,16 @@ static void advance(CCGame &game)
         --game.turnCount;
     }
 
+    // 先試玩家排好的方向。若仍有危險，才搜尋安全出口。
+    if (game.reroute)
+    {
+        game.reroute = false;
+        if (!chooseEscape(game))
+        {
+            recoverFromHit(game);
+            return;
+        }
+    }
     const int dx[] = {0, 1, 0, -1};
     const int dy[] = {-1, 0, 1, 0};
     int x = player.body[0].x + dx[player.dir];
@@ -116,6 +142,12 @@ static void advance(CCGame &game)
     view.collision = checkCollision(view, x, y);
     if (view.collision != CC_NO_HIT)
     {
+        if (view.shield || view.protectTicks > 0)
+        {
+            recoverFromHit(game);
+            view.collision = CC_NO_HIT;
+            return;
+        }
         view.phase = CC_END;
         game.turnCount = 0;
         game.movement = 0;
@@ -123,7 +155,8 @@ static void advance(CCGame &game)
     }
 
     CCPos next{uint8_t(x), uint8_t(y)};
-    int index = foodIndex(view, next);
+    // 保護期內可通過食物格，但不拾取。
+    int index = view.protectTicks > 0 ? -1 : foodIndex(view, next);
     // 吃到食物先加長，搬動時舊尾巴就會保留在新蛇身的最後一格。
     if (index >= 0)
         ++player.len;
@@ -148,7 +181,16 @@ void cc_step(CCGame &game)
         return;
     }
 
-    game.movement += NormalSpeed;
+    // 先扣舊計時器。這個 tick 吃到的新道具會保留完整時間。
+    CCView &view = game.view;
+    if (view.protectTicks > 0 && --view.protectTicks == 0)
+        game.reroute = false;
+    if (view.boostTicks > 0)
+        --view.boostTicks;
+    if (view.itemTicks > 0 && --view.itemTicks == 0)
+        view.lastItem = CC_NO_ITEM;
+
+    game.movement += view.boostTicks > 0 ? BoostSpeed : NormalSpeed;
     if (game.movement >= CC_HZ)
     {
         game.movement -= CC_HZ;

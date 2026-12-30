@@ -47,9 +47,11 @@ static void panel(int x, int y, int w, int h, Color fill, Color border)
 }
 
 // Draw from the tail to the head. Eyes face the current direction.
-static void drawSnake(const CCPlayerView &player, int left, int top, int size)
+static void drawSnake(const CCView &view, int left, int top, int size)
 {
-    Color color = GetColor(0x4dfad4ff);
+    const CCPlayerView &player = view.player;
+    bool flash = view.protectTicks > 0 && (view.protectTicks / 5) % 2 == 0;
+    Color color = flash ? RAYWHITE : GetColor(0x4dfad4ff);
     for (int i = player.len - 1; i >= 0; --i)
     {
         int x = left + player.body[i].x * size;
@@ -63,6 +65,8 @@ static void drawSnake(const CCPlayerView &player, int left, int top, int size)
         }
         int cx = x + size / 2;
         int cy = y + size / 2;
+        if (view.shield)
+            DrawCircle(cx, cy, size * .62f, GOLD);
         DrawCircle(cx, cy, size * .49f, color);
         const int dx[] = {0, 1, 0, -1};
         const int dy[] = {-1, 0, 1, 0};
@@ -75,14 +79,23 @@ static void drawSnake(const CCPlayerView &player, int left, int top, int size)
     }
 }
 
-// 用 Raylib 基本圖形畫普通食物，無需額外圖片。
+// Draw apples and question boxes using Raylib shapes.
 static void drawFood(const CCView &view, int left, int top, int size)
 {
     for (int i = 0; i < view.foodCount; ++i)
     {
-        CCPos food = view.food[i];
+        CCPos food = view.food[i].pos;
         int x = left + food.x * size;
         int y = top + food.y * size;
+        if (view.food[i].kind == CC_CACHE)
+        {
+            DrawRectangle(x + 1, y + 1, size - 2, size - 2, GetColor(0xffbd47ff));
+            DrawRectangle(x + 1, y + 1, size - 2, size / 6, GetColor(0xffea95ff));
+            int fontSize = std::max(10, size * 4 / 5);
+            DrawText("?", x + (size - MeasureText("?", fontSize)) / 2,
+                     y + (size - fontSize) / 2, fontSize, GetColor(0x332345ff));
+            continue;
+        }
         DrawCircle(x + size / 2, y + size / 2, size * .33f, GetColor(0xff547cff));
         DrawCircle(x + size * 2 / 5, y + size * 2 / 5, size * .10f, GetColor(0xffdaceff));
         DrawRectangle(x + size / 2, y + 1, size / 4, size / 6, GetColor(0x7dffaeff));
@@ -110,7 +123,7 @@ void draw_view(const CCView &view)
         }
     }
     drawFood(view, left, top, size);
-    drawSnake(view.player, left, top, size);
+    drawSnake(view, left, top, size);
 }
 
 // Score and snake length come from the same read-only round view.
@@ -122,7 +135,14 @@ static void drawHud(const App &app)
     label(app.font, TextFormat("Food   %d / %d", view.score, view.cfg.target), 200, 39, 23, WHITE);
     DrawRectangle(128, 60, 144, 7, GetColor(0x353d65ff));
     DrawRectangle(128, 60, 144 * view.score / view.cfg.target, 7, mint);
-    label(app.font, TextFormat("Length   %d", view.player.len), 540, 50, 23, WHITE);
+    label(app.font, TextFormat("Length   %d", view.player.len), 375, 50, 23, WHITE);
+    if (view.shield)
+        label(app.font, "Shield", 520, 50, 22, GOLD);
+    if (view.boostTicks > 0)
+    {
+        int remaining = (view.boostTicks + CC_HZ - 1) / CC_HZ;
+        label(app.font, TextFormat("%d cells/s   %ds", BoostSpeed, remaining), 660, 50, 22, mint);
+    }
     if (app.page == Page::Preview)
         label(app.font, TextFormat("Map   %d x %d", view.cfg.w, view.cfg.h), 910, 48, 24, mint);
     else if (view.phase == CC_COUNTDOWN)
@@ -130,6 +150,18 @@ static void drawHud(const App &app)
         int remaining = (view.countdown + CC_HZ - 1) / CC_HZ;
         label(app.font, TextFormat("Ready in %d", remaining), 910, 48, 28, GOLD);
     }
+    else if (view.protectTicks > 0)
+    {
+        label(app.font, "Shield broken!", 910, 36, 23, GOLD);
+        int remaining = (view.protectTicks + CC_HZ - 1) / CC_HZ;
+        label(app.font, TextFormat("Protected %ds", remaining), 910, 63, 19, WHITE);
+    }
+    else if (view.lastItem == CC_SHIELD)
+        label(app.font, "Extra Life", 910, 48, 23, GOLD);
+    else if (view.lastItem == CC_SPEED)
+        label(app.font, "Speed Booster", 910, 48, 23, GOLD);
+    else if (view.lastItem == CC_SHRINK)
+        label(app.font, "Size Reducer", 910, 48, 23, GOLD);
 }
 
 static void drawSetup(const App &app)
@@ -161,6 +193,11 @@ static void drawHelp(const App &app)
     label(app.font, "Use WASD or the arrow keys to turn.", 540, 224, 24, WHITE);
     label(app.font, "Eat the target number of foods to win.", 540, 263, 24, WHITE);
     label(app.font, "Avoid the edges, rocks and your own tail.", 540, 302, 24, WHITE);
+    label(app.font, "A ? box counts as food and gives one random item.", 540, 353, 21, GOLD);
+    label(app.font, TextFormat("Speed Booster     %d cells per second for %ds", BoostSpeed, BoostTicks / CC_HZ), 540, 392, 21, WHITE);
+    label(app.font, TextFormat("Size Reducer     Lose %d segments after growth", ShrinkAmount),
+          540, 424, 21, WHITE);
+    label(app.font, TextFormat("Extra Life     Block one hit and flash for %ds", ProtectionTicks / CC_HZ), 540, 456, 21, WHITE);
     label(app.font, "Press Space to pause or resume.", 540, 497, 20, SKYBLUE);
 }
 

@@ -3,7 +3,7 @@
 #include <cstdlib>
 
 // Return a walkable neighbor. Check signed coordinates before narrowing them.
-static bool nextCell(const CCView &view, CCPos from, int direction, CCPos &to)
+bool nextCell(const CCView &view, CCPos from, int direction, CCPos &to)
 {
     // 依 Up、Right、Down、Left 的 enum 順序。畫面上的 y 往下增加。
     const int dx[] = {0, 1, 0, -1};
@@ -35,7 +35,7 @@ int foodIndex(const CCView &view, CCPos position)
 {
     for (int i = 0; i < view.foodCount; ++i)
     {
-        CCPos food = view.food[i];
+        CCPos food = view.food[i].pos;
         if (food.x == position.x && food.y == position.y)
             return i;
     }
@@ -121,14 +121,14 @@ static int zone(CCConfig cfg, CCPos position)
 
 // Pick a least-populated nonempty zone, then a free square within it.
 // Bounded scans also handle a nearly full board without random retry loops.
-bool placeFood(CCGame &game)
+bool placeFood(CCGame &game, FoodKind kind)
 {
     CCView &view = game.view;
     // counts 是已有食物格數，available 是還能放的格數。
     int counts[6]{};
     for (int i = 0; i < view.foodCount; ++i)
     {
-        ++counts[zone(view.cfg, view.food[i])];
+        ++counts[zone(view.cfg, view.food[i].pos)];
     }
     CCPos candidates[CC_N];
     int available[6]{};
@@ -173,7 +173,7 @@ bool placeFood(CCGame &game)
             continue;
         if (pick == 0)
         {
-            view.food[view.foodCount++] = candidates[i];
+            view.food[view.foodCount++] = {candidates[i], kind};
             return true;
         }
         --pick;

@@ -5,4 +5,8 @@
 bool touchesSnake(const CCView &view, CCPos position);
 int foodIndex(const CCView &view, CCPos position);
 int buildMap(CCView &view);
-bool placeFood(CCGame &game);
+bool placeFood(CCGame &game, FoodKind kind);
+void applyItem(CCView &view, ItemKind item);
+bool nextCell(const CCView &view, CCPos from, int direction, CCPos &to);
+bool chooseEscape(CCGame &game);
+void recoverFromHit(CCGame &game);
