@@ -61,7 +61,7 @@ struct CCPos
     uint8_t x, y;
 };
 
-enum FoodKind { CC_NORMAL, CC_CACHE };
+enum FoodKind { CC_NORMAL, CC_CACHE, CC_CROWN };
 enum ItemKind { CC_NO_ITEM, CC_SPEED, CC_SHRINK, CC_SHIELD };
 
 struct CCFood
@@ -74,6 +74,7 @@ struct CCConfig
 {
     uint8_t w, h;
     int target;
+    bool duel = false;
 };
 
 struct CCPlayerView
@@ -81,41 +82,44 @@ struct CCPlayerView
     uint16_t len;
     CCPos body[CC_N];
     uint8_t dir;
+    int score, deaths, respawn;
+    CCPos lastHead;
+    int boostTicks, itemTicks, protectTicks;
+    ItemKind lastItem;
+    bool shield;
 };
 
-// A view contains the board dimensions and the cells drawn this frame
 struct CCView
 {
     CCConfig cfg;
-    CCPlayerView player;
+    CCPlayerView player[2];
     uint8_t wall[CC_N];
     RoundPhase phase;
     Collision collision;
     int countdown;
-    int score;
+    int winner; // 0 for draw, otherwise 1 or 2
     CCFood food[CC_FOODS];
     int foodCount;
-    int boostTicks;
-    ItemKind lastItem;
-    int itemTicks;
-    bool shield;
-    int protectTicks;
 };
 
-// 畫面只讀 view，核心另外保存方向佇列與移動累加值。
+struct Motion
+{
+    uint8_t turns[2];
+    int turnCount, movement;
+    bool reroute;
+    uint32_t diedAt;
+};
+
 struct CCGame
 {
     CCView view;
-    uint8_t turns[2];
-    int turnCount;
-    int movement;
+    Motion motion[2];
     uint32_t tick;
     uint32_t refillAt[CC_FOODS];
-    int waiting;
-    int foodLimit;
-    bool reroute;
+    int waiting, foodLimit, floorCount;
 };
 
+inline bool operator==(CCPos a, CCPos b) { return a.x == b.x && a.y == b.y; }
 bool cc_reset(CCGame &game, CCConfig cfg, unsigned int seed);
-bool cc_submit(CCGame &game, int direction);
+bool cc_submit(CCGame &game, int direction, int id = 0);
 void cc_step(CCGame &game);

@@ -2,11 +2,12 @@
 #pragma once
 #include "cc.h"
 
-bool touchesSnake(const CCView &view, CCPos position);
+bool occupies(const CCPlayerView &player, CCPos position);
 int foodIndex(const CCView &view, CCPos position);
 int buildMap(CCView &view);
-bool placeFood(CCGame &game, FoodKind kind);
-void applyItem(CCView &view, ItemKind item);
+bool placeFood(CCGame &game, FoodKind kind, int preferred = -1);
+void applyItem(CCPlayerView &view, ItemKind item);
 bool nextCell(const CCView &view, CCPos from, int direction, CCPos &to);
-bool chooseEscape(CCGame &game);
-void recoverFromHit(CCGame &game);
+bool chooseEscape(CCGame &game, int id);
+void recoverFromHit(CCGame &game, int id);
+bool relocate(CCGame &game, int id);

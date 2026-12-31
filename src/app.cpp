@@ -38,7 +38,8 @@ Rectangle buttonArea(Page page, int index)
 // 回傳目前頁面的按鈕數量
 int buttonCount(Page page)
 {
-    if (page == Page::Home || page == Page::Result)
+    if (page == Page::Home) return 4;
+    if (page == Page::Result)
         return 3;
     if (page == Page::Paused)
         return 2;
@@ -50,7 +51,7 @@ int buttonCount(Page page)
 // 根據頁面與索引取得按鈕文字
 const char *buttonTitle(Page page, int index)
 {
-    const char *home[] = {"Classic", "How to Play", "Quit"};
+    const char *home[] = {"Classic", "Local Duel", "How to Play", "Quit"};
     const char *result[] = {"Play Again", "Main Menu", "Quit"};
     switch (page)
     {
@@ -118,7 +119,7 @@ static bool readSettings(App &app, CCConfig &cfg)
         }
     }
 
-    cfg = {uint8_t(values[0]), uint8_t(values[1]), values[2]};
+    cfg = {uint8_t(values[0]), uint8_t(values[1]), values[2], app.duel};
     return true;
 }
 
@@ -137,12 +138,13 @@ static void newRound(App &app, bool preview)
     // 初始化遊戲地圖與遊戲狀態
     if (!cc_reset(app.game, cfg, static_cast<unsigned int>(stamp)))
     {
-        app.error = "Target too high for this board. Lower the target or enlarge the map.";
+        app.error = "Maximum target for this board is " + std::to_string(app.game.floorCount - StartLength) + ".";
         app.selected = 2;
         return;
     }
 
-    showPage(app, preview ? Page::Preview : Page::Playing);
+    app.ready[0] = app.ready[1] = false;
+    showPage(app, preview || app.duel ? Page::Preview : Page::Playing);
 }
 
 // 執行目前頁面中指定按鈕的功能
@@ -151,9 +153,12 @@ static void activate(App &app, int index)
     switch (app.page)
     {
     case Page::Home:
-        if (index == 0)
+        if (index < 2)
+        {
+            app.duel = index == 1;
             showPage(app, Page::Setup);
-        else if (index == 1)
+        }
+        else if (index == 2)
             showPage(app, Page::Help);
         else
             app.quit = true;
@@ -162,7 +167,7 @@ static void activate(App &app, int index)
         newRound(app, true);
         break;
     case Page::Preview:
-        showPage(app, Page::Playing);
+        if (!app.duel) showPage(app, Page::Playing);
         break;
     case Page::Paused:
         showPage(app, index == 0 ? Page::Playing : Page::Home);
@@ -255,35 +260,26 @@ void handleKey(App &app, int key)
         else if (app.page == Page::Preview)
             showPage(app, Page::Setup);
         else if (app.page == Page::Home)
-            app.selected = 2;
+            app.selected = 3;
         else
             showPage(app, Page::Home);
     }
+    else if (app.duel && app.page == Page::Preview)
+    {
+        if (key == KEY_W) app.ready[0] = true;
+        if (key == KEY_UP) app.ready[1] = true;
+        if (app.ready[0] && app.ready[1]) showPage(app, Page::Playing);
+    }
     else if (app.page == Page::Playing)
     {
-        // 將玩家的移動指令提交給遊戲核心
-        switch (key)
+        const int wasd[] = {KEY_W, KEY_D, KEY_S, KEY_A};
+        const int arrows[] = {KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT};
+        for (int d = 0; d < 4; ++d)
         {
-        case KEY_W:
-        case KEY_UP:
-            cc_submit(app.game, CC_UP);
-            break;
-        case KEY_A:
-        case KEY_LEFT:
-            cc_submit(app.game, CC_LEFT);
-            break;
-        case KEY_S:
-        case KEY_DOWN:
-            cc_submit(app.game, CC_DOWN);
-            break;
-        case KEY_D:
-        case KEY_RIGHT:
-            cc_submit(app.game, CC_RIGHT);
-            break;
-        case KEY_SPACE:
-            showPage(app, Page::Paused);
-            break;
+            if (key == wasd[d]) cc_submit(app.game, d);
+            if (key == arrows[d]) cc_submit(app.game, d, app.duel ? 1 : 0);
         }
+        if (!app.duel && key == KEY_SPACE) showPage(app, Page::Paused);
     }
     else if (key == KEY_SPACE && app.page == Page::Paused)
     {
@@ -346,6 +342,7 @@ void handleMouse(App &app, Vector2 mouse, bool moved, bool clicked, bool held)
         }
     }
 
+    if (app.duel && app.page == Page::Preview) return;
     // 檢查滑鼠是否碰到任一按鈕
     for (int i = 0; i < buttonCount(app.page); ++i)
     {
@@ -366,7 +363,7 @@ void handleMouse(App &app, Vector2 mouse, bool moved, bool clicked, bool held)
 // 使用固定時間步長（Fixed Timestep）更新遊戲
 void updateGame(App &app, double seconds)
 {
-    if (app.page != Page::Playing)
+    if (app.page != Page::Playing && !(app.duel && app.page == Page::Paused))
         return;
 
     // 將經過的秒數轉換成應執行的 tick 數量

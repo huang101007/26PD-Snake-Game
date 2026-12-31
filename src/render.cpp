@@ -47,11 +47,11 @@ static void panel(int x, int y, int w, int h, Color fill, Color border)
 }
 
 // Draw from the tail to the head. Eyes face the current direction.
-static void drawSnake(const CCView &view, int left, int top, int size)
+static void drawSnake(const CCView &view, int id, int left, int top, int size)
 {
-    const CCPlayerView &player = view.player;
-    bool flash = view.protectTicks > 0 && (view.protectTicks / 5) % 2 == 0;
-    Color color = flash ? RAYWHITE : GetColor(0x4dfad4ff);
+    const CCPlayerView &player = view.player[id];
+    bool flash = player.protectTicks > 0 && (player.protectTicks / 5) % 2 == 0;
+    Color color = flash ? RAYWHITE : GetColor(id ? 0xff934bff : 0x4dfad4ff);
     for (int i = player.len - 1; i >= 0; --i)
     {
         int x = left + player.body[i].x * size;
@@ -65,9 +65,10 @@ static void drawSnake(const CCView &view, int left, int top, int size)
         }
         int cx = x + size / 2;
         int cy = y + size / 2;
-        if (view.shield)
+        if (player.shield)
             DrawCircle(cx, cy, size * .62f, GOLD);
-        DrawCircle(cx, cy, size * .49f, color);
+        if (id) DrawPoly({float(cx), float(cy)}, 4, size * .56f, 0, color);
+        else DrawCircle(cx, cy, size * .49f, color);
         const int dx[] = {0, 1, 0, -1};
         const int dy[] = {-1, 0, 1, 0};
         for (int side : {-1, 1})
@@ -123,7 +124,16 @@ void draw_view(const CCView &view)
         }
     }
     drawFood(view, left, top, size);
-    drawSnake(view, left, top, size);
+    for (int id = 0; id <= view.cfg.duel; ++id)
+        drawSnake(view, id, left, top, size);
+    for (const auto &p : view.player)
+    {
+        if (!p.respawn) continue;
+        int x = left + p.lastHead.x*size + size/2;
+        int y = top + p.lastHead.y*size + size/2;
+        DrawCircle(x, y, 12, MAROON);
+        DrawText(TextFormat("%d", (p.respawn+59)/60), x-5, y-10, 20, WHITE);
+    }
 }
 
 // Score and snake length come from the same read-only round view.
@@ -131,16 +141,51 @@ static void drawHud(const App &app)
 {
     const CCView &view = app.game.view;
     Color mint = GetColor(0x55ffceff);
-    panel(34, 16, 1012, 70, GetColor(0x10132bff), GetColor(0x47497aff));
-    label(app.font, TextFormat("Food   %d / %d", view.score, view.cfg.target), 200, 39, 23, WHITE);
-    DrawRectangle(128, 60, 144, 7, GetColor(0x353d65ff));
-    DrawRectangle(128, 60, 144 * view.score / view.cfg.target, 7, mint);
-    label(app.font, TextFormat("Length   %d", view.player.len), 375, 50, 23, WHITE);
-    if (view.shield)
-        label(app.font, "Shield", 520, 50, 22, GOLD);
-    if (view.boostTicks > 0)
+    const auto &player = view.player[0];
+    if (view.cfg.duel)
     {
-        int remaining = (view.boostTicks + CC_HZ - 1) / CC_HZ;
+        for (int id = 0; id < 2; ++id)
+        {
+            const auto &p = view.player[id];
+            int x = 34 + id*514;
+            Color accent = id ? ORANGE : mint;
+            panel(x, 16, 498, 70, GetColor(0x10132bff), p.score+1 == view.cfg.target ? GOLD : accent);
+            label(app.font, TextFormat("P%d   %d / %d", id+1, p.score, view.cfg.target), x+83, 40, 24, accent);
+            DrawRectangle(x+20, 61, 126, 7, DARKGRAY);
+            DrawRectangle(x+20, 61, 126*p.score/view.cfg.target, 7, accent);
+            label(app.font, TextFormat("Deaths   %d", p.deaths), x+213, 50, 20, WHITE);
+            std::string status;
+            if (app.page == Page::Preview)
+                status = app.ready[id] ? "Ready" : id ? "Press Up" : "Press W";
+            else if (view.phase == CC_COUNTDOWN)
+                status = TextFormat("Start in %d", (view.countdown+59)/60);
+            else if (p.respawn)
+                status = TextFormat("Respawn in %ds", (p.respawn+59)/60);
+            else
+            {
+                if (p.shield) status += "Shield  ";
+                if (p.boostTicks) status += TextFormat("Fast %ds  ", (p.boostTicks+59)/60);
+                if (p.protectTicks) status += TextFormat("Safe %ds", (p.protectTicks+59)/60);
+                if (status.empty()) status = id ? "Arrow keys" : "W A S D";
+            }
+            label(app.font, status.c_str(), x+380, p.itemTicks ? 39 : 50, 19, accent);
+            if (p.itemTicks)
+                label(app.font, p.lastItem == CC_SPEED ? "Speed Booster" :
+                      p.lastItem == CC_SHIELD ? "Extra Life" : p.len == 3 ? "Minimum length" : "Size Reducer",
+                      x+380, 64, 17, GOLD);
+        }
+        return;
+    }
+    panel(34, 16, 1012, 70, GetColor(0x10132bff), GetColor(0x47497aff));
+    label(app.font, TextFormat("Food   %d / %d", player.score, view.cfg.target), 200, 39, 23, WHITE);
+    DrawRectangle(128, 60, 144, 7, GetColor(0x353d65ff));
+    DrawRectangle(128, 60, 144 * player.score / view.cfg.target, 7, mint);
+    label(app.font, TextFormat("Length   %d", player.len), 375, 50, 23, WHITE);
+    if (player.shield)
+        label(app.font, "Shield", 520, 50, 22, GOLD);
+    if (player.boostTicks > 0)
+    {
+        int remaining = (player.boostTicks + CC_HZ - 1) / CC_HZ;
         label(app.font, TextFormat("%d cells/s   %ds", BoostSpeed, remaining), 660, 50, 22, mint);
     }
     if (app.page == Page::Preview)
@@ -150,25 +195,25 @@ static void drawHud(const App &app)
         int remaining = (view.countdown + CC_HZ - 1) / CC_HZ;
         label(app.font, TextFormat("Ready in %d", remaining), 910, 48, 28, GOLD);
     }
-    else if (view.protectTicks > 0)
+    else if (player.protectTicks > 0)
     {
         label(app.font, "Shield broken!", 910, 36, 23, GOLD);
-        int remaining = (view.protectTicks + CC_HZ - 1) / CC_HZ;
+        int remaining = (player.protectTicks + CC_HZ - 1) / CC_HZ;
         label(app.font, TextFormat("Protected %ds", remaining), 910, 63, 19, WHITE);
     }
-    else if (view.lastItem == CC_SHIELD)
+    else if (player.lastItem == CC_SHIELD)
         label(app.font, "Extra Life", 910, 48, 23, GOLD);
-    else if (view.lastItem == CC_SPEED)
+    else if (player.lastItem == CC_SPEED)
         label(app.font, "Speed Booster", 910, 48, 23, GOLD);
-    else if (view.lastItem == CC_SHRINK)
+    else if (player.lastItem == CC_SHRINK)
         label(app.font, "Size Reducer", 910, 48, 23, GOLD);
 }
 
 static void drawSetup(const App &app)
 {
-    const char *names[] = {"Width", "Height", "Target Foods"};
+    const char *names[] = {"Width", "Height", app.duel ? "Target Score" : "Target Foods"};
     Color mint = GetColor(0x55ffceff);
-    label(app.font, "Classic", 540, 155, 49, WHITE);
+    label(app.font, app.duel ? "Local Duel" : "Classic", 540, 155, 49, WHITE);
     for (int i = 0; i < 3; ++i)
     {
         Rectangle bar = sliderArea(i);
@@ -184,26 +229,30 @@ static void drawSetup(const App &app)
         panel(715, y - 22, 85, 44, GetColor(0x151d3aff), accent);
         label(app.font, app.fields[i].c_str(), 757, y, 27, WHITE);
     }
+    if (app.duel && app.error.empty() &&
+        (std::atoi(app.fields[0].c_str()) < 12 || std::atoi(app.fields[1].c_str()) < 10))
+        label(app.font, "Small arena - expect a crowded duel!", 540, 488, 21, GOLD);
     label(app.font, app.error.c_str(), 540, 488, 21, GetColor(0xff969bff));
 }
 
 static void drawHelp(const App &app)
 {
     label(app.font, "How to Play", 540, 154, 45, WHITE);
-    label(app.font, "Use WASD or the arrow keys to turn.", 540, 224, 24, WHITE);
-    label(app.font, "Eat the target number of foods to win.", 540, 263, 24, WHITE);
-    label(app.font, "Avoid the edges, rocks and your own tail.", 540, 302, 24, WHITE);
-    label(app.font, "A ? box counts as food and gives one random item.", 540, 353, 21, GOLD);
+    label(app.font, "Classic   WASD or arrows. Eat any food to score.", 540, 224, 24, WHITE);
+    label(app.font, "Local Duel   P1 WASD / P2 arrows. Only apples score.", 540, 263, 24, WHITE);
+    label(app.font, "Death costs 1 point. Respawn in 3s with 2s protection.", 540, 302, 24, WHITE);
+    label(app.font, "A ? box grants one random item.", 540, 353, 21, GOLD);
     label(app.font, TextFormat("Speed Booster     %d cells per second for %ds", BoostSpeed, BoostTicks / CC_HZ), 540, 392, 21, WHITE);
     label(app.font, TextFormat("Size Reducer     Lose %d segments after growth", ShrinkAmount),
           540, 424, 21, WHITE);
     label(app.font, TextFormat("Extra Life     Block one hit and flash for %ds", ProtectionTicks / CC_HZ), 540, 456, 21, WHITE);
-    label(app.font, "Press Space to pause or resume.", 540, 497, 20, SKYBLUE);
+    label(app.font, "Space pauses Classic. Esc opens the exit menu.", 540, 497, 20, SKYBLUE);
 }
 
 // Draw menu choices last so the same focus works for mouse and keyboard.
 static void drawButtons(const App &app)
 {
+    if (app.duel && app.page == Page::Preview) return;
     for (int i = 0; i < buttonCount(app.page); ++i)
     {
         Rectangle box = buttonArea(app.page, i);
@@ -251,20 +300,31 @@ void drawApp(const App &app)
         DrawRectangle(0, 0, ScreenWidth, ScreenHeight, GetColor(0x080b20b0));
         draw_view(app.game.view);
         drawHud(app);
-        hint = "WASD / Arrows   Turn           Space / Esc   Pause";
+        hint = app.duel ? "P1   WASD          P2   Arrows          Esc   Leave duel" : "WASD / Arrows   Turn           Space / Esc   Pause";
         if (app.page == Page::Preview)
         {
             label(app.font, "Esc   Edit settings", 212, 672, 22, WHITE);
-            hint = "";
+            hint = app.duel ? "Ready up      P1   W      /      P2   Up" : "";
         }
         if (app.page == Page::Paused || app.page == Page::Result)
         {
             DrawRectangle(0, 95, ScreenWidth, 550, GetColor(0x050a1a99));
             panel(318, 190, 444, 360, GetColor(0x10132bff), GetColor(0x7879afff));
-            bool won = app.page == Page::Result && app.game.view.score >= app.game.view.cfg.target;
+            bool won = app.page == Page::Result && app.game.view.player[0].score >= app.game.view.cfg.target;
             const char *title = won ? "You Win!" : "Game Over";
             if (app.page == Page::Paused)
-                title = "Paused";
+                title = app.duel ? "Leave duel?" : "Paused";
+            else if (app.duel)
+            {
+                const auto &v = app.game.view;
+                title = v.winner ? TextFormat("P%d wins!", v.winner) : "DRAW";
+                won = true;
+                label(app.font, TextFormat("P1   %d pts / %d deaths      P2   %d pts / %d deaths",
+                      v.player[0].score, v.player[0].deaths, v.player[1].score, v.player[1].deaths),
+                      540, 290, 19, WHITE);
+            }
+            if (app.duel && app.page == Page::Paused)
+                label(app.font, "The duel is still running", 540, 295, 20, GOLD);
             label(app.font, title, 540, 252, 52, won ? GOLD : WHITE);
             if (app.page == Page::Result && !won)
             {
