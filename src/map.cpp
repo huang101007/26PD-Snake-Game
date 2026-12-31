@@ -20,11 +20,11 @@ bool nextCell(const CCView &view, CCPos from, int direction, CCPos &to)
 }
 
 // Test the whole old body, including the tail that might move this tick.
-bool touchesSnake(const CCView &view, CCPos position)
+bool occupies(const CCPlayerView &player, CCPos position)
 {
-    for (int i = 0; i < view.player.len; ++i)
+    for (int i = 0; i < player.len; ++i)
     {
-        if (view.player.body[i].x == position.x && view.player.body[i].y == position.y)
+        if (player.body[i].x == position.x && player.body[i].y == position.y)
             return true;
     }
     return false;
@@ -47,7 +47,7 @@ static int countReachable(const CCView &view)
 {
     bool seen[CC_N]{};
     CCPos queue[CC_N];
-    queue[0] = view.player.body[0];
+    queue[0] = view.player[0].body[0];
     int width = view.cfg.w;
     seen[queue[0].y * width + queue[0].x] = true;
     int count = 1;
@@ -71,45 +71,41 @@ static int countReachable(const CCView &view)
     return count;
 }
 
-// Try one wall at a time and undo any wall that splits the floor.
-// Return the actual floor area for calculating food density.
+// Commit a rectangle and its rotated partner only if the floor stays connected.
 int buildMap(CCView &view)
 {
-    int width = view.cfg.w;
-    int height = view.cfg.h;
-    int cells = width * height;
-    int requested = cells * WallPercent / 100;
-    // 狹窄或小地圖只嘗試放一個障礙，留出轉彎空間。
-    if (width < 12 || height < 10)
-        requested = 1;
-
-    int floorCount = cells;
-    for (int wall = 0; wall < requested; ++wall)
+    int w = view.cfg.w, h = view.cfg.h;
+    int floor = w * h;
+    int remaining = w < 12 || h < 10 ? 1 : floor * WallPercent / 100;
+    for (int attempt = 0; remaining && attempt < 50; ++attempt)
     {
-        bool placed = false;
-        for (int attempt = 0; attempt < 50; ++attempt)
+        int a = 1 + std::rand() % 4, b = 1 + std::rand() % 4;
+        int copies = remaining >= 2 ? 2 : 1;
+        if (a * b * copies > remaining)
+            a = b = 1;
+        int x = std::rand() % (w - a + 1), y = std::rand() % (h - b + 1);
+        int cells[32], n = 0;
+        for (int j = y; j < y+b; ++j)
+            for (int i = x; i < x+a; ++i)
+                for (int k = 0; k < copies; ++k)
+                {
+                    int col = k ? w-1-i : i, row = k ? h-1-j : j;
+                    int index = row*w + col;
+                    if (view.wall[index] || (row == h/3 && col <= 3) ||
+                        (view.cfg.duel && row == h-1-h/3 && col >= w-4))
+                        continue;
+                    cells[n++] = index;
+                    view.wall[index] = 1;
+                }
+        if (n == a*b*copies && countReachable(view) == floor-n)
         {
-            int index = std::rand() % cells;
-            int x = index % width;
-            int y = index / width;
-            // 出生列保留蛇身與頭前一格。
-            if (view.wall[index] || (y == height / 3 && x <= StartLength))
-                continue;
-            view.wall[index] = 1;
-            // 試放後應只少一個可達格。若少了更多，代表這面牆切斷了通路。
-            if (countReachable(view) == floorCount - 1)
-            {
-                --floorCount;
-                placed = true;
-                break;
-            }
-            view.wall[index] = 0;
+            floor -= n;
+            remaining -= n;
         }
-        // 每面牆的嘗試有上限。找不到位置就保留目前已完成的地圖。
-        if (!placed)
-            break;
+        else
+            while (n) view.wall[cells[--n]] = 0;
     }
-    return floorCount;
+    return floor;
 }
 
 // Divide the board into three columns and two rows of resource zones.
@@ -121,7 +117,7 @@ static int zone(CCConfig cfg, CCPos position)
 
 // Pick a least-populated nonempty zone, then a free square within it.
 // Bounded scans also handle a nearly full board without random retry loops.
-bool placeFood(CCGame &game, FoodKind kind)
+bool placeFood(CCGame &game, FoodKind kind, int preferred)
 {
     CCView &view = game.view;
     // counts 是已有食物格數，available 是還能放的格數。
@@ -138,7 +134,10 @@ bool placeFood(CCGame &game, FoodKind kind)
         for (int x = 0; x < view.cfg.w; ++x)
         {
             CCPos pos{uint8_t(x), uint8_t(y)};
-            if (view.wall[y * view.cfg.w + x] || touchesSnake(view, pos))
+            if (view.wall[y * view.cfg.w + x] || occupies(view.player[0], pos) ||
+                occupies(view.player[1], pos) ||
+                (view.player[0].respawn && view.player[0].lastHead == pos) ||
+                (view.player[1].respawn && view.player[1].lastHead == pos))
                 continue;
             if (foodIndex(view, pos) >= 0)
                 continue;
@@ -164,7 +163,26 @@ bool placeFood(CCGame &game, FoodKind kind)
         }
         choices[choiceCount++] = z;
     }
-    int selected = choices[std::rand() % choiceCount];
+    int selected = preferred >= 0 && available[preferred] ? preferred : choices[std::rand() % choiceCount];
+    // Keep opening crowns within a few moves of each spawn on large boards.
+    if (preferred >= 0)
+    {
+        CCPos head = view.player[preferred == 5].body[0];
+        CCPos nearby[CC_N];
+        int count = 0;
+        for (int i = 0; i < total; ++i)
+        {
+            CCPos pos = candidates[i];
+            if (zone(view.cfg, pos) == selected &&
+                std::abs(pos.x-head.x) + std::abs(pos.y-head.y) <= 5)
+                nearby[count++] = pos;
+        }
+        if (count)
+        {
+            view.food[view.foodCount++] = {nearby[std::rand()%count], kind};
+            return true;
+        }
+    }
     // 先抽區域，再抽該區域內第幾個空格。候選清單仍保留原本的掃描順序。
     int pick = std::rand() % available[selected];
     for (int i = 0; i < total; ++i)

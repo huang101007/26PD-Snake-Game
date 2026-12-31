@@ -28,6 +28,8 @@ struct App
     bool replaceText = true;
     int dragging = -1;
     std::string error;
+    bool duel = false;
+    bool ready[2]{};
     bool quit = false;
     CCGame game{};
     double elapsed = 0;

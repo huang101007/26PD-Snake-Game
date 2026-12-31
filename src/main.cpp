@@ -15,7 +15,7 @@ int main()
     // 核心控制循環
     while (!WindowShouldClose() && !app.quit)
     {
-        bool wasPlaying = app.page == Page::Playing;
+        bool wasPlaying = app.page == Page::Playing || (app.duel && app.page == Page::Paused);
         int key = GetKeyPressed();
         while (key != 0)
         {
