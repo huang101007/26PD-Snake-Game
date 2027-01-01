@@ -1,6 +1,10 @@
 // 定義遊戲資料
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
+
+enum { CC_VERSION = 1, CC_MAX_PAYLOAD = 32768, CC_HAZARDS = 64, CC_SLOTS = 4 };
+enum { CC_CLASSIC, CC_LOCAL, CC_LAN };
 
 enum
 {
@@ -61,7 +65,7 @@ struct CCPos
     uint8_t x, y;
 };
 
-enum FoodKind { CC_NORMAL, CC_CACHE, CC_CROWN };
+enum FoodKind { CC_NORMAL, CC_CROWN, CC_PULSE, CC_CACHE };
 enum ItemKind { CC_NO_ITEM, CC_SPEED, CC_SHRINK, CC_SHIELD };
 
 struct CCFood
@@ -75,6 +79,9 @@ struct CCConfig
     uint8_t w, h;
     int target;
     bool duel = false;
+    bool lan = false;
+    uint8_t skill_mask = 0;
+    uint32_t seed = 0;
 };
 
 struct CCPlayerView
@@ -87,6 +94,15 @@ struct CCPlayerView
     int boostTicks, itemTicks, protectTicks;
     ItemKind lastItem;
     bool shield;
+    uint8_t xp, skill[CC_SLOTS];
+    uint16_t slow, dark, trail, cd[CC_SLOTS];
+};
+
+struct CCHazard
+{
+    CCPos pos;
+    uint8_t kind, owner, armed;
+    uint16_t ttl;
 };
 
 struct CCView
@@ -100,6 +116,9 @@ struct CCView
     int winner; // 0 for draw, otherwise 1 or 2
     CCFood food[CC_FOODS];
     int foodCount;
+    uint32_t tick;
+    uint8_t hazardCount;
+    CCHazard hazard[CC_HAZARDS];
 };
 
 struct Motion
@@ -123,3 +142,5 @@ inline bool operator==(CCPos a, CCPos b) { return a.x == b.x && a.y == b.y; }
 bool cc_reset(CCGame &game, CCConfig cfg, unsigned int seed);
 bool cc_submit(CCGame &game, int direction, int id = 0);
 void cc_step(CCGame &game);
+size_t cc_encode(const CCView *view, uint8_t *dst, size_t cap);
+bool cc_decode(const uint8_t *src, size_t len, CCView *out);

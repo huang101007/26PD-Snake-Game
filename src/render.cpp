@@ -156,7 +156,13 @@ static void drawHud(const App &app)
             label(app.font, TextFormat("Deaths   %d", p.deaths), x+213, 50, 20, WHITE);
             std::string status;
             if (app.page == Page::Preview)
-                status = app.ready[id] ? "Ready" : id ? "Press Up" : "Press W";
+            {
+                if (!view.cfg.lan) status = app.ready[id] ? "Ready" : id ? "Press Up" : "Press W";
+                else if (id == int(!app.room.host))
+                    status = app.ready[id] ? "You are ready" : "Enter to ready";
+                else if (!app.room.connected) status = "Waiting for P2";
+                else status = app.ready[id] ? "Ready" : "Connected";
+            }
             else if (view.phase == CC_COUNTDOWN)
                 status = TextFormat("Start in %d", (view.countdown+59)/60);
             else if (p.respawn)
@@ -166,6 +172,8 @@ static void drawHud(const App &app)
                 if (p.shield) status += "Shield  ";
                 if (p.boostTicks) status += TextFormat("Fast %ds  ", (p.boostTicks+59)/60);
                 if (p.protectTicks) status += TextFormat("Safe %ds", (p.protectTicks+59)/60);
+                if (status.empty() && view.cfg.lan)
+                    status = id == int(!app.room.host) ? "You" : "Opponent";
                 if (status.empty()) status = id ? "Arrow keys" : "W A S D";
             }
             label(app.font, status.c_str(), x+380, p.itemTicks ? 39 : 50, 19, accent);
@@ -213,7 +221,8 @@ static void drawSetup(const App &app)
 {
     const char *names[] = {"Width", "Height", app.duel ? "Target Score" : "Target Foods"};
     Color mint = GetColor(0x55ffceff);
-    label(app.font, app.duel ? "Local Duel" : "Classic", 540, 155, 49, WHITE);
+    const char *mode = app.duel ? "Local Duel" : "Classic";
+    label(app.font, app.hosting ? "Host Game" : mode, 540, 155, 49, WHITE);
     for (int i = 0; i < 3; ++i)
     {
         Rectangle bar = sliderArea(i);
@@ -265,7 +274,12 @@ static void drawButtons(const App &app)
         panel(380, y, 320, 54, fill, edge);
         if (active)
             DrawTriangle({408, float(y + 19)}, {408, float(y + 35)}, {418, float(y + 27)}, text);
-        label(app.font, buttonTitle(app.page, i), 540, y + 26, 27, text);
+        const char *title = buttonTitle(app.page, i);
+        if (app.page == Page::Join && app.room.connecting) title = "Connecting...";
+        if (app.page == Page::Join && app.room.connected) title = "Waiting for host";
+        if (app.page == Page::Result && app.room.connected && i == 0)
+            title = app.room.rematch[!app.room.host] ? "Cancel Rematch" : "Rematch";
+        label(app.font, title, 540, y + 26, 27, text);
     }
 }
 
@@ -276,10 +290,21 @@ void drawApp(const App &app)
     const char *hint = "";
     if (app.page == Page::Home)
     {
-        DrawTextureEx(app.title, {108, 110}, 0, 3, WHITE);
+        DrawTextureEx(app.title, {108, 66}, 0, 3, WHITE);
         float bob = float(std::round(3 * std::sin(GetTime() * 2)));
-        DrawTextureEx(app.mascot, {459, 58 + bob}, 0, 6, WHITE);
-        hint = "W / S   Select          Enter   Confirm";
+        DrawTextureEx(app.mascot, {459, 14 + bob}, 0, 6, WHITE);
+        hint = app.error.empty() ? "W / S   Select          Enter   Confirm" : app.error.c_str();
+    }
+    else if (app.page == Page::Join)
+    {
+        panel(211, 95, 658, 520, GetColor(0x10132bff), GetColor(0x676a9fff));
+        label(app.font, "Join Game", 540, 164, 49, WHITE);
+        label(app.font, "Host IPv4 address", 540, 260, 25, LIGHTGRAY);
+        panel(340, 298, 400, 68, GetColor(0x151d3aff), GetColor(0x55ffceff));
+        label(app.font, app.ip.c_str(), 540, 332, 34, WHITE);
+        label(app.font, "P2    /    TCP 27015", 540, 412, 23, SKYBLUE);
+        label(app.font, app.error.c_str(), 540, 484, 21, GOLD);
+        hint = "Enter   Connect          Esc   Back";
     }
     else if (app.page == Page::Setup || app.page == Page::Help)
     {
@@ -301,7 +326,25 @@ void drawApp(const App &app)
         draw_view(app.game.view);
         drawHud(app);
         hint = app.duel ? "P1   WASD          P2   Arrows          Esc   Leave duel" : "WASD / Arrows   Turn           Space / Esc   Pause";
-        if (app.page == Page::Preview)
+        if (app.room.connected)
+            hint = TextFormat("You are P%d      WASD / Arrows   Turn      Esc   Leave duel", app.room.host ? 1 : 2);
+        if (app.page == Page::Preview && app.game.view.cfg.lan)
+        {
+            auto &room = app.room;
+            auto &cfg = app.game.view.cfg;
+            const char *action = room.connected ? "Enter   Toggle ready" : "Waiting for P2";
+            if (!room.host && !room.hasSnapshot) action = "Loading map...";
+            hint = TextFormat("P%d    %d x %d    %s    %s    Esc   Leave",
+                              room.host ? 1 : 2, cfg.w, cfg.h, action, room.host ? "E   Edit" : "");
+            // Rotate through groups of addresses on PCs with several adapters.
+            size_t groups = (room.addresses.size() + 2) / 3;
+            size_t first = (size_t(GetTime() / 5) % groups) * 3;
+            std::string ips = room.addresses[first];
+            for (size_t i = first + 1; i < std::min(first + 3, room.addresses.size()); ++i)
+                ips += " / " + room.addresses[i];
+            label(app.font, TextFormat("Host IP    %s    /    TCP 27015", ips.c_str()), 540, 700, 17, SKYBLUE);
+        }
+        else if (app.page == Page::Preview)
         {
             label(app.font, "Esc   Edit settings", 212, 672, 22, WHITE);
             hint = app.duel ? "Ready up      P1   W      /      P2   Up" : "";
@@ -336,6 +379,11 @@ void drawApp(const App &app)
                 label(app.font, reason, 540, 290, 20, LIGHTGRAY);
             }
             hint = "W / S   Select          Enter   Confirm";
+            if (app.page == Page::Result && app.room.connected)
+            {
+                if (app.room.rematch[!app.room.host]) hint = "Rematch requested. Waiting for the other player...";
+                else if (app.room.rematch[1]) hint = "P2 requested a rematch.";
+            }
         }
     }
     label(app.font, hint, 540, 672, 21, GetColor(0xd6daf4ff));

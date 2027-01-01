@@ -190,5 +190,5 @@ int main()
                 assert((p.len >= 3 && !p.respawn) || (!p.len && p.respawn));
         }
     }
-    std::puts("PASS: Classic, S3 scenarios in both orders, 60 simulated arenas");
+    std::puts("PASS: Classic, duel scenarios in both orders, 60 simulated arenas");
 }

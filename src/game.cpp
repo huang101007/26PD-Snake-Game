@@ -41,6 +41,7 @@ bool cc_reset(CCGame &g, CCConfig cfg, unsigned seed)
     if (cfg.w < MinWidth || cfg.w > CC_W || cfg.h < MinHeight || cfg.h > CC_H ||
         cfg.target < MinTarget || cfg.target > MaxTarget)
         return false;
+    cfg.seed = seed;
     g.view.cfg = cfg;
     spawn(g.view);
     std::srand(seed);
@@ -219,7 +220,7 @@ void cc_step(CCGame &g)
 {
     auto &v = g.view;
     if (v.phase == CC_END) return;
-    ++g.tick;
+    v.tick = ++g.tick;
     if (v.phase == CC_COUNTDOWN)
     {
         if (!--v.countdown) v.phase = CC_PLAY;

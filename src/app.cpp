@@ -25,8 +25,9 @@ Rectangle sliderArea(int index)
 // 根據不同頁面決定按鈕的位置與碰撞範圍
 Rectangle buttonArea(Page page, int index)
 {
+    if (page == Page::Home) return {380, float(291 + 60 * index), 320, 54};
     int top = 350;
-    if (page == Page::Setup || page == Page::Help)
+    if (page == Page::Setup || page == Page::Help || page == Page::Join)
         top = 532;
     if (page == Page::Result)
         top = 314;
@@ -38,7 +39,7 @@ Rectangle buttonArea(Page page, int index)
 // 回傳目前頁面的按鈕數量
 int buttonCount(Page page)
 {
-    if (page == Page::Home) return 4;
+    if (page == Page::Home) return 6;
     if (page == Page::Result)
         return 3;
     if (page == Page::Paused)
@@ -51,7 +52,7 @@ int buttonCount(Page page)
 // 根據頁面與索引取得按鈕文字
 const char *buttonTitle(Page page, int index)
 {
-    const char *home[] = {"Classic", "Local Duel", "How to Play", "Quit"};
+    const char *home[] = {"Classic", "Local Duel", "Host Game", "Join Game", "How to Play", "Quit"};
     const char *result[] = {"Play Again", "Main Menu", "Quit"};
     switch (page)
     {
@@ -59,6 +60,8 @@ const char *buttonTitle(Page page, int index)
         return home[index];
     case Page::Result:
         return result[index];
+    case Page::Join:
+        return "Connect";
     case Page::Help:
         return "Back";
     case Page::Setup:
@@ -73,12 +76,13 @@ const char *buttonTitle(Page page, int index)
 }
 
 // 切換頁面並重設介面的操作狀態
-static void showPage(App &app, Page page)
+void showPage(App &app, Page page)
 {
     // 暫停與繼續保留不足一個 tick 的時間，其他切頁從零開始
     bool keepElapsed = page == Page::Paused ||
                        (app.page == Page::Paused && page == Page::Playing);
 
+    if (page == Page::Home) closeRoom(app);
     app.page = page;
     app.selected = 0;
     app.replaceText = true;
@@ -124,7 +128,7 @@ static bool readSettings(App &app, CCConfig &cfg)
 }
 
 // 建立新的一局遊戲
-static void newRound(App &app, bool preview)
+void newRound(App &app, bool preview)
 {
     CCConfig cfg{};
     if (!readSettings(app, cfg))
@@ -133,6 +137,7 @@ static void newRound(App &app, bool preview)
     // 使用時間戳記作為亂數種子（Random Seed）
     auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
 
+    cfg.lan = app.hosting;
     showPage(app, Page::Setup);
 
     // 初始化遊戲地圖與遊戲狀態
@@ -143,6 +148,12 @@ static void newRound(App &app, bool preview)
         return;
     }
 
+    if (app.hosting)
+    {
+        if (!app.room.host) openRoom(app);
+        if (!app.room.host) return;
+        if (app.room.connected) sendConfig(app);
+    }
     app.ready[0] = app.ready[1] = false;
     showPage(app, preview || app.duel ? Page::Preview : Page::Playing);
 }
@@ -153,15 +164,24 @@ static void activate(App &app, int index)
     switch (app.page)
     {
     case Page::Home:
-        if (index < 2)
+        if (index < 3)
         {
-            app.duel = index == 1;
+            app.hosting = index == 2;
+            app.duel = index != 0;
             showPage(app, Page::Setup);
         }
-        else if (index == 2)
+        else if (index == 3)
+        {
+            app.duel = true;
+            showPage(app, Page::Join);
+        }
+        else if (index == 4)
             showPage(app, Page::Help);
         else
             app.quit = true;
+        break;
+    case Page::Join:
+        if (!app.room.connecting && !app.room.connected) openRoom(app);
         break;
     case Page::Setup:
         newRound(app, true);
@@ -173,7 +193,9 @@ static void activate(App &app, int index)
         showPage(app, index == 0 ? Page::Playing : Page::Home);
         break;
     case Page::Result:
-        if (index == 0)
+        if (index == 0 && app.room.connected)
+            sendVote(app);
+        else if (index == 0)
             newRound(app, false);
         else if (index == 1)
             showPage(app, Page::Home);
@@ -257,12 +279,39 @@ void handleKey(App &app, int key)
             showPage(app, Page::Paused);
         else if (app.page == Page::Paused)
             showPage(app, Page::Playing);
-        else if (app.page == Page::Preview)
+        else if (app.page == Page::Preview && !app.game.view.cfg.lan)
             showPage(app, Page::Setup);
         else if (app.page == Page::Home)
-            app.selected = 3;
+            app.selected = 5;
         else
             showPage(app, Page::Home);
+    }
+    else if (app.page == Page::Join)
+    {
+        if (app.room.connecting || app.room.connected) return;
+        if (key == KEY_ENTER || key == KEY_KP_ENTER) return openRoom(app);
+        if (key >= KEY_KP_0 && key <= KEY_KP_9) key = KEY_ZERO + key - KEY_KP_0;
+        if (key == KEY_KP_DECIMAL) key = KEY_PERIOD;
+        if (key == KEY_DELETE || key == KEY_BACKSPACE)
+        {
+            if (key == KEY_DELETE) app.ip.clear();
+            else if (!app.ip.empty()) app.ip.pop_back();
+        }
+        else if ((key >= KEY_ZERO && key <= KEY_NINE) || key == KEY_PERIOD)
+        {
+            if (app.replaceText) app.ip.clear();
+            if (app.ip.size() < 15) app.ip += char(key);
+        }
+        else return;
+        app.error.clear();
+        app.replaceText = false;
+    }
+    else if (app.page == Page::Preview && app.game.view.cfg.lan)
+    {
+        if (key == KEY_E && app.room.host) showPage(app, Page::Setup);
+        else if (app.room.connected && (app.room.host || app.room.hasSnapshot) &&
+                 (key == KEY_ENTER || key == KEY_KP_ENTER || key == KEY_W || key == KEY_UP))
+            sendVote(app);
     }
     else if (app.duel && app.page == Page::Preview)
     {
@@ -276,6 +325,12 @@ void handleKey(App &app, int key)
         const int arrows[] = {KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT};
         for (int d = 0; d < 4; ++d)
         {
+            if (app.room.connected)
+            {
+                if ((key == wasd[d] || key == arrows[d]) && app.game.view.phase == CC_PLAY)
+                    sendTurn(app, d);
+                continue;
+            }
             if (key == wasd[d]) cc_submit(app.game, d);
             if (key == arrows[d]) cc_submit(app.game, d, app.duel ? 1 : 0);
         }
@@ -363,6 +418,8 @@ void handleMouse(App &app, Vector2 mouse, bool moved, bool clicked, bool held)
 // 使用固定時間步長（Fixed Timestep）更新遊戲
 void updateGame(App &app, double seconds)
 {
+    // The guest only displays snapshots. The host advances both players together.
+    if (app.room.connected && !app.room.host) return;
     if (app.page != Page::Playing && !(app.duel && app.page == Page::Paused))
         return;
 
@@ -373,6 +430,8 @@ void updateGame(App &app, double seconds)
     while (app.elapsed >= 1.0 && app.game.view.phase != CC_END)
     {
         cc_step(app.game);
+        if (app.room.host && (app.game.tick % (CC_HZ / 20) == 0 || app.game.view.phase == CC_END))
+            sendSnapshot(app);
         app.elapsed -= 1.0;
     }
 

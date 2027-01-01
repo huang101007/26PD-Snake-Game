@@ -1,8 +1,9 @@
-// Shared by the window, input and renderer only.
+// Window, input, rendering and LAN session state.
 #pragma once
 #include "cc.h"
 #include <raylib.h>
 #include <string>
+#include <vector>
 
 enum
 {
@@ -13,6 +14,7 @@ enum class Page
 {
     Home,
     Setup,
+    Join,
     Help,
     Preview,
     Playing,
@@ -20,8 +22,23 @@ enum class Page
     Result
 };
 
+// Socket handles stay opaque here to keep Windows headers out of the renderer.
+struct Room
+{
+    bool host = false, connecting = false, connected = false, started = false;
+    bool hasSnapshot = false, rematch[2]{};
+    uintptr_t listener = UINTPTR_MAX, peer = UINTPTR_MAX;
+    uint32_t round = 0, seq = 0;
+    double lastReceive = 0, lastPing = 0;
+    std::vector<std::string> addresses;
+    std::vector<uint8_t> incoming, outgoing;
+};
+
 struct App
 {
+    Room room;
+    std::string ip = "127.0.0.1";
+    bool hosting = false;
     Page page = Page::Home;
     int selected = 0;
     std::string fields[3] = {"28", "18", "10"};
@@ -36,6 +53,16 @@ struct App
     Font font{};
     Texture2D landscape{}, title{}, mascot{};
 };
+
+void showPage(App &app, Page page);
+void newRound(App &app, bool preview);
+void openRoom(App &app);
+void closeRoom(App &app);
+void pollRoom(App &app, double now);
+void sendConfig(App &app);
+void sendSnapshot(App &app);
+void sendVote(App &app);
+void sendTurn(App &app, int direction);
 
 int fieldMin(int index);
 int fieldMax(int index);

@@ -4,6 +4,7 @@
 int main()
 {
     // 來自Raylib的功能
+    SetConfigFlags(FLAG_WINDOW_ALWAYS_RUN);
     InitWindow(ScreenWidth, ScreenHeight, "Coil Clash");
     if (!IsWindowReady())
         return 1;
@@ -28,10 +29,13 @@ int main()
         if (wasPlaying)
             updateGame(app, GetFrameTime());
 
+        pollRoom(app, GetTime());
+
         BeginDrawing();
         drawApp(app);
         EndDrawing();
     }
+    closeRoom(app);
     unloadArt(app);
     CloseWindow();
     return 0;

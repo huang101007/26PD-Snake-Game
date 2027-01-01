@@ -2,10 +2,28 @@
 
 2026 Programming (I) Final C/C++ Assignment
 
-## S3 local duel
+## Getting started
 
 Extract the Windows bundle and run CoilClash.exe beside the assets folder.
 In the source checkout, run `build.bat`, then open `build/CoilClash.exe`.
+
+## LAN duel
+
+1. On the first PC, choose **Host Game**, set the board size and target, then
+   press Enter. Leave the preview open and share the displayed IPv4 address
+   on the network both players use.
+2. On the second PC, choose **Join Game**, type that address and press Enter.
+   The game uses TCP port 27015. For two windows on one PC, use 127.0.0.1.
+3. Both players press Enter in the preview to toggle Ready. The host can
+   press E to edit settings. Confirming a new map clears both Ready votes.
+4. After the countdown, use WASD or the arrow keys on either PC.
+   The host controls P1 and the guest controls P2. Only the host runs the
+   simulation. The guest receives 20 full snapshots per second.
+5. Both players can select Rematch to draw a fresh map and ready up again.
+   Esc leaves the preview or opens the in-game exit menu. A disconnect or
+   five seconds without a valid message returns you to the main menu.
+
+## Local duel
 
 Select Local Duel and edit width, height and target by typing or dragging.
 Press Enter for a preview. P1 presses W and P2 presses Up to ready up.
@@ -30,4 +48,3 @@ Keep libraylib.a there or in the sibling lib folder. Put g++ on PATH.
 
 Run test.bat core for headless simulation tests without raylib.
 Run test.bat for both simulation and menu/input tests. Run build.bat for the game.
-S3 extends the existing C++ codebase from fbd4495. Human three-match playtesting is pending.
